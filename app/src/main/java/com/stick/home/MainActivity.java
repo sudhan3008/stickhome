@@ -31,37 +31,30 @@ public class MainActivity extends Activity {
         pm = getPackageManager();
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
+        FrameLayout frame = new FrameLayout(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(48), dp(32), dp(48), dp(24));
         bg = root;
-        setContentView(root);
+        frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
 
-        TextClock time = text(72, "h:mm", "HH:mm");
+        TextClock time = clock(72, "h:mm", "HH:mm");
         time.setTypeface(android.graphics.Typeface.create("sans-serif-light", 0));
         root.addView(time);
 
         LinearLayout dateRow = new LinearLayout(this);
         dateRow.setOrientation(LinearLayout.HORIZONTAL);
-        dateRow.addView(text(20, "EEEE, d MMMM", "EEEE, d MMMM"));
+        dateRow.addView(clock(20, "EEEE, d MMMM", "EEEE, d MMMM"));
         weatherText = new TextView(this);
         weatherText.setTextSize(20);
         weatherText.setTextColor(Color.WHITE);
         weatherText.setPadding(dp(16), 0, 0, 0);
-        weatherText.setText("...");
         dateRow.addView(weatherText);
         root.addView(dateRow);
 
-        Button settings = new Button(this);
-        settings.setText("Settings");
-        settings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
-        root.addView(settings, new LinearLayout.LayoutParams(-2, -2));
-
-        TextView favLabel = text(16, null, null);
-        favLabel.setText("Favourites");
-        favLabel.setAlpha(0.7f);
+        TextView favLabel = label(16, "Favourites");
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -2);
-        flp.topMargin = dp(20);
+        flp.topMargin = dp(28);
         root.addView(favLabel, flp);
 
         favRow = new LinearLayout(this);
@@ -70,9 +63,7 @@ public class MainActivity extends Activity {
         frlp.topMargin = dp(8);
         root.addView(favRow, frlp);
 
-        TextView allLabel = text(16, null, null);
-        allLabel.setText("All apps");
-        allLabel.setAlpha(0.7f);
+        TextView allLabel = label(16, "All apps  \u00B7 long-press to hide");
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
         alp.topMargin = dp(20);
         root.addView(allLabel, alp);
@@ -83,13 +74,36 @@ public class MainActivity extends Activity {
         grid.setHorizontalSpacing(dp(16));
         grid.setSelector(tile(Color.TRANSPARENT, Color.parseColor("#F2B84B")));
         grid.setDrawSelectorOnTop(true);
-        grid.setOnItemClickListener((p, v, i, id) -> launch(apps.get(i)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1);
         lp.topMargin = dp(16);
         root.addView(grid, lp);
 
+        // Settings gear, pinned top-right
+        TextView settings = new TextView(this);
+        settings.setText("\u2699");
+        settings.setTextSize(26);
+        settings.setTextColor(Color.WHITE);
+        settings.setGravity(Gravity.CENTER);
+        settings.setBackground(circle());
+        settings.setFocusable(true);
+        settings.setClickable(true);
+        settings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
+        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(dp(56), dp(56));
+        slp.gravity = Gravity.TOP | Gravity.END;
+        slp.topMargin = dp(28);
+        slp.rightMargin = dp(32);
+        frame.addView(settings, slp);
+
+        setContentView(frame);
         applyWallpaper();
         fetchWeather();
+    }
+
+    private GradientDrawable circle() {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(Color.parseColor("#33FFFFFF"));
+        return d;
     }
 
     private void applyWallpaper() {
@@ -114,8 +128,7 @@ public class MainActivity extends Activity {
                 String line;
                 while ((line = r.readLine()) != null) sb.append(line);
                 r.close();
-                String json = sb.toString();
-                double temp = Double.parseDouble(json.replaceAll(".*\"temperature_2m\":([0-9.\\-]+).*", "$1"));
+                double temp = Double.parseDouble(sb.toString().replaceAll(".*\"temperature_2m\":([0-9.\\-]+).*", "$1"));
                 result = Math.round(temp) + "\u00B0C";
             } catch (Exception e) {
                 result = "";
@@ -127,19 +140,42 @@ public class MainActivity extends Activity {
 
     private void launch(ResolveInfo r) {
         String pkg = r.activityInfo.packageName;
-        prefs.edit().putInt("count_" + pkg, prefs.getInt("count_" + pkg, 0) + 1).apply();
-        startActivity(new Intent(Intent.ACTION_MAIN)
-                .setClassName(pkg, r.activityInfo.name)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Intent intent = pm.getLaunchIntentForPackage(pkg);
+        if (intent == null) {
+            intent = new Intent(Intent.ACTION_MAIN)
+                    .setClassName(pkg, r.activityInfo.name);
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+            prefs.edit().putInt("count_" + pkg, prefs.getInt("count_" + pkg, 0) + 1).apply();
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't open that app", Toast.LENGTH_SHORT).show();
+        }
     }
 
-    private TextClock text(int size, String f12, String f24) {
+    private void hide(ResolveInfo r) {
+        prefs.edit().putBoolean("hidden_" + r.activityInfo.packageName, true).apply();
+        Toast.makeText(this, r.loadLabel(pm) + " hidden", Toast.LENGTH_SHORT).show();
+        refreshApps();
+    }
+
+    private TextClock clock(int size, String f12, String f24) {
         TextClock c = new TextClock(this);
         c.setTextSize(size);
         c.setTextColor(Color.WHITE);
-        if (f12 != null) c.setFormat12Hour(f12);
-        if (f24 != null) c.setFormat24Hour(f24);
+        c.setFormat12Hour(f12);
+        c.setFormat24Hour(f24);
         return c;
+    }
+
+    private TextView label(int size, String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(Color.WHITE);
+        t.setAlpha(0.7f);
+        return t;
     }
 
     private GradientDrawable tile(int fill, int stroke) {
@@ -164,18 +200,26 @@ public class MainActivity extends Activity {
         t.setFocusable(true);
         t.setClickable(true);
         t.setOnClickListener(v -> launch(r));
+        t.setOnLongClickListener(v -> { hide(r); return true; });
         return t;
     }
 
     @Override protected void onResume() {
         super.onResume();
         applyWallpaper();
+        refreshApps();
+    }
+
+    private void refreshApps() {
         apps.clear();
         Set<String> seen = new HashSet<>();
         seen.add(getPackageName());
         for (String cat : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER})
-            for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(cat), 0))
-                if (seen.add(r.activityInfo.packageName)) apps.add(r);
+            for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(cat), 0)) {
+                String pkg = r.activityInfo.packageName;
+                if (prefs.getBoolean("hidden_" + pkg, false)) continue;
+                if (seen.add(pkg)) apps.add(r);
+            }
         apps.sort((x, y) -> x.loadLabel(pm).toString().compareToIgnoreCase(y.loadLabel(pm).toString()));
 
         List<ResolveInfo> favs = new ArrayList<>(apps);
